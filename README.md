@@ -14,7 +14,9 @@ Microbial genome collections are only useful when every genome is consistent, co
 
 - each isolate goes through the same, version-pinned steps;
 - quality is measured, not assumed (completeness, contamination, contiguity);
-- every strain ends up as one row in a metadata table, with the tool versions and run date that produced it.
+- every assembly gets a versioned identifier and a checksum, so a re-run adds a new version instead of overwriting the old one;
+- metadata from the sequencing archive is harmonized against a controlled vocabulary before it enters the table;
+- each genome passes or fails explicit QC rules, and the reason is recorded.
 
 It also serves as hands-on practice with prokaryotic genome tools and with workflow management, building on earlier experience with eukaryotic genome assembly and annotation.
 
@@ -66,24 +68,54 @@ The chosen isolates are listed in `config/samples.tsv`, with the reason for each
 | 4. Polishing | Medaka | Consensus correction; the model must match the sequencing chemistry |
 | 5. Assembly QC | QUAST, CheckM2 | Contiguity (contigs, N50) and completeness/contamination |
 | 6. Annotation | Bakta (light database) | Prokaryotic gene annotation |
-| 7. Metadata table | `scripts/collect_metrics.py` | One row per strain, with tool versions and run date |
-| *8. Optional* | Panaroo | Pangenome comparison of the strains (comparative genomics) |
+| 7. Metadata harmonization | `scripts/harmonize_metadata.py` | Fetch sample metadata from ENA and map it to a controlled vocabulary |
+| 8. QC gate | `scripts/collect_metrics.py` | Apply the QC rules below; record `qc_status` and `qc_reason` |
+| 9. Metadata table | `scripts/collect_metrics.py` | One row per assembly version, with checksum, tool versions and run date |
+| *10. Optional* | Panaroo | Pangenome comparison of the strains (comparative genomics) |
 
 ### Metadata table
 
-`results/genome_metadata.csv`, one row per strain:
+`results/genome_metadata.csv`, one row per **assembly version** (append-only):
 
 | Column | Source |
 |---|---|
+| `assembly_id`, `assembly_version` | workflow (`<strain_id>_v<n>`) |
+| `fasta_md5` | checksum of the final assembly FASTA |
 | `strain_id`, `accession`, `species`, `chemistry` | `config/samples.tsv` |
+| `strain_name`, `isolation_source`, `country`, `collection_date` | ENA sample metadata, harmonized |
 | `read_n50`, `coverage` | read QC |
 | `assembly_length`, `n_contigs`, `n_circular` | Flye, QUAST |
 | `completeness`, `contamination` | CheckM2 |
 | `n_genes` | Bakta |
-| `flye_version`, `medaka_version`, `bakta_version` | tool output |
+| `qc_status`, `qc_reason` | QC rules |
+| `flye_version`, `medaka_version`, `bakta_version`, `checkm2_version` | tool output |
+| `workflow_commit` | Git commit hash of this repository at run time |
 | `run_date` | workflow |
 
-Recording tool versions and the run date with every genome makes it possible to tell later which results were produced by which version of the workflow.
+### Versioning
+
+The metadata table is append-only. When a genome is reprocessed (for example with a new Bakta database or a different Medaka model), it gets a new `assembly_version` and a new row; earlier rows are kept. Together with the checksum, the tool versions and the workflow commit, this makes it possible to tell exactly which result came from which version of the data and the workflow, and to detect whether a re-run actually changed the assembly.
+
+### Metadata harmonization
+
+Sample metadata in public archives is entered by many different submitters and is often inconsistent: strain names written in different ways, free-text countries, missing or partial dates. `scripts/harmonize_metadata.py` fetches the ENA sample records for each isolate and:
+
+- maps free-text values to a small controlled vocabulary (e.g. country names to ISO 3166 codes);
+- normalizes dates to ISO 8601 and keeps partial dates (year only) as partial, rather than inventing a day;
+- records missing values explicitly as missing, and logs every value it changed.
+
+### QC rules
+
+Initial thresholds, set in `config/config.yaml` and justified in `docs/decisions.md`:
+
+| Metric | Pass | Source |
+|---|---|---|
+| Completeness | ≥ 95 % | CheckM2 |
+| Contamination | ≤ 5 % | CheckM2 |
+| Number of contigs | ≤ 10 | QUAST |
+| Read coverage | ≥ 50× | read QC |
+
+A genome that fails any rule gets `qc_status = fail` and the failed rule(s) in `qc_reason`. Failed genomes stay in the table: a recorded failure is information, a silently dropped genome is not.
 
 ---
 
@@ -98,7 +130,8 @@ bacterial-isolate-genomes/
 │   ├── Snakefile
 │   └── envs/                # one conda environment per tool, versions pinned
 ├── scripts/
-│   └── collect_metrics.py   # builds results/genome_metadata.csv
+│   ├── harmonize_metadata.py # fetches and harmonizes ENA sample metadata
+│   └── collect_metrics.py   # applies QC rules, builds results/genome_metadata.csv
 ├── docs/
 │   └── decisions.md         # design decisions and their reasons
 ├── data/                    # downloaded reads (not in Git)
@@ -112,9 +145,9 @@ bacterial-isolate-genomes/
 
 | Phase | Content | Learning goal | Status |
 |---|---|---|---|
-| 0. Setup | WSL2 (Ubuntu), Miniforge/mamba with the Bioconda channel; choose the species and 3 isolates; download reads for 1 isolate | A working Linux environment on Windows | to do |
+| 0. Setup | WSL2 (Ubuntu), Miniforge/mamba with the Bioconda channel, pinned environments; choose the species and 3 isolates; download reads for 1 isolate | A working Linux environment on Windows | in progress |
 | 1. Manual run, 1 isolate | Run every step by hand in Bash and inspect each output | Understand each tool before automating it | to do |
-| 2. Python | `collect_metrics.py` parses QUAST, CheckM2 and Bakta output into the metadata table | Python on real tool output | to do |
+| 2. Python | `harmonize_metadata.py` and `collect_metrics.py`: harmonized metadata, QC rules, versioned metadata table | Python on real tool output and messy metadata | to do |
 | 3. Snakemake | Turn the steps into rules; run all 3 isolates from `samples.tsv` | Workflow management | to do |
 | 4. Documentation | README results, `docs/decisions.md`, interpretation of the metadata table | Clear, reproducible presentation | to do |
 | 5. Optional | Panaroo pangenome comparison | Comparative genomics | optional |
@@ -125,7 +158,7 @@ bacterial-isolate-genomes/
 
 - Linux or WSL2 on Windows
 - [Miniforge](https://github.com/conda-forge/miniforge) (conda/mamba) with the `conda-forge` and `bioconda` channels
-- ~16 GB RAM; a few GB of disk space per isolate, plus the Bakta (light) and CheckM2 databases
+- ~16 GB RAM (developed on a 16 GB laptop with WSL2); a few GB of disk space per isolate, plus the Bakta (light) and CheckM2 databases, stored outside the repository
 
 Exact tool versions are pinned in `workflow/envs/` once the environments are set up.
 
