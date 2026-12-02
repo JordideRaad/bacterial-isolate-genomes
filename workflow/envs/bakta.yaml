@@ -4,4 +4,4 @@ channels:
   - conda-forge
   - bioconda
 dependencies:
-  - bakta=1.5.1
+  - bakta=1.12.2
