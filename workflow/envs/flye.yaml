@@ -1,0 +1,7 @@
+# workflow/envs/flye.yaml
+name: flye
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - flye=2.9.7

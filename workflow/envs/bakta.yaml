@@ -1,0 +1,7 @@
+# workflow/envs/bakta.yaml
+name: bakta
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - bakta=1.5.1

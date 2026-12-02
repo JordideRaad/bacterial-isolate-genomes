@@ -1,0 +1,12 @@
+# workflow/envs/readqc.yaml
+name: readqc
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - seqkit=2.14.0 
+  - nanoplot=1.48.0
+  - filtlong=0.3.1 
+
+
+

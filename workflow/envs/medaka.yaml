@@ -1,0 +1,7 @@
+# workflow/envs/medaka.yaml
+name: medaka
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - medaka=2.3.0

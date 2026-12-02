@@ -1,0 +1,7 @@
+# workflow/envs/snakemake.yaml
+name: snakemake
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - snakemake=9.27.2
