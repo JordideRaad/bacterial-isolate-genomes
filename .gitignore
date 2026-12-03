@@ -1,7 +1,8 @@
-# Ignore contents of
+# Ignore 
 /data/
 /results/*
 /.snakemake/
+/references
 
 # Exception
 !/results/genome_metadata.csv
